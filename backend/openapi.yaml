@@ -1,0 +1,348 @@
+openapi: 3.1.0
+info:
+  title: Ubonds Market Data API
+  version: 1.0.0
+  description: Public read-only Treasury curve and bond ETF market-data adapter.
+servers:
+  - url: /
+paths:
+  /api/health:
+    get:
+      summary: Service health
+      responses:
+        '200':
+          description: Healthy service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    options:
+      summary: CORS preflight
+      responses:
+        '204':
+          description: Preflight accepted
+          headers:
+            Access-Control-Allow-Origin:
+              schema:
+                type: string
+                enum: ['*']
+            Access-Control-Allow-Methods:
+              schema:
+                type: string
+                enum: ['GET, OPTIONS']
+            Access-Control-Allow-Headers:
+              schema:
+                type: string
+                enum: ['Content-Type']
+  /api/market/treasury-curve:
+    get:
+      summary: Official US Treasury par yield curve
+      parameters:
+        - name: year
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1990
+          description: Defaults to current UTC year; future years are rejected.
+      responses:
+        '200':
+          description: Official curve and historical comparison values
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TreasuryCurveResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+        '504':
+          $ref: '#/components/responses/UpstreamTimeout'
+    options:
+      summary: CORS preflight
+      responses:
+        '204':
+          description: Preflight accepted
+          headers:
+            Access-Control-Allow-Origin:
+              schema:
+                type: string
+                enum: ['*']
+            Access-Control-Allow-Methods:
+              schema:
+                type: string
+                enum: ['GET, OPTIONS']
+            Access-Control-Allow-Headers:
+              schema:
+                type: string
+                enum: ['Content-Type']
+  /api/market/etfs:
+    get:
+      summary: Bond ETF quotes from Yahoo Finance chart data
+      parameters:
+        - name: symbols
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Comma-separated whitelist symbols; default TLT,IEF,SHY,LQD,HYG,BND.
+      responses:
+        '200':
+          description: Quotes, possibly with per-symbol partial failures
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EtfResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+        '504':
+          $ref: '#/components/responses/UpstreamTimeout'
+    options:
+      summary: CORS preflight
+      responses:
+        '204':
+          description: Preflight accepted
+          headers:
+            Access-Control-Allow-Origin:
+              schema:
+                type: string
+                enum: ['*']
+            Access-Control-Allow-Methods:
+              schema:
+                type: string
+                enum: ['GET, OPTIONS']
+            Access-Control-Allow-Headers:
+              schema:
+                type: string
+                enum: ['Content-Type']
+components:
+  responses:
+    InvalidInput:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    MethodNotAllowed:
+      description: Method not allowed
+      headers:
+        Allow:
+          schema:
+            type: string
+            enum: ['GET, OPTIONS']
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    UpstreamUnavailable:
+      description: Upstream provider unavailable and no cached value exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    UpstreamTimeout:
+      description: Upstream provider timed out and no cached value exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    Health:
+      type: object
+      required: [status, service, version, time]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+          enum: [bondscope-market-data]
+        version:
+          type: string
+        time:
+          type: string
+          format: date-time
+    Source:
+      type: object
+      required: [name, url, description]
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        description:
+          type: string
+    TreasuryPoint:
+      type: object
+      required: [maturity, years, yield, history]
+      properties:
+        maturity:
+          type: string
+          enum: [1M, 3M, 6M, 1Y, 2Y, 3Y, 5Y, 7Y, 10Y, 20Y, 30Y]
+        years:
+          type: number
+        yield:
+          type: number
+        history:
+          type: object
+          required: [1D, 1W, 1M, 1Y]
+          properties:
+            1D:
+              type: number
+            1W:
+              type: number
+            1M:
+              type: number
+            1Y:
+              type: number
+    TreasuryCurveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [asOf, unit, points]
+          properties:
+            asOf:
+              type: string
+              format: date
+            unit:
+              type: string
+              enum: [percent]
+            points:
+              type: array
+              items:
+                $ref: '#/components/schemas/TreasuryPoint'
+        meta:
+          type: object
+          required: [dataMode, fetchedAt, cacheTtlSeconds, stale, source]
+          properties:
+            dataMode:
+              type: string
+              enum: [official]
+            fetchedAt:
+              type: string
+              format: date-time
+            cacheTtlSeconds:
+              type: integer
+              enum: [21600]
+            stale:
+              type: boolean
+            warning:
+              type: string
+            source:
+              $ref: '#/components/schemas/Source'
+    PricePoint:
+      type: object
+      required: [date, close]
+      properties:
+        date:
+          type: string
+          format: date
+        close:
+          type: number
+    EtfQuote:
+      type: object
+      required: [symbol, name, currency, exchange, price, previousClose, change, changePercent, asOf, history, sourceUrl]
+      properties:
+        symbol:
+          type: string
+          enum: [TLT, IEF, SHY, LQD, HYG, BND, AGG, GOVT, VCIT, VCSH]
+        name:
+          type: string
+        currency:
+          type: string
+          enum: [USD]
+        exchange:
+          type: string
+        price:
+          type: number
+        previousClose:
+          type: number
+        change:
+          type: number
+        changePercent:
+          type: number
+        dayHigh:
+          type: number
+        dayLow:
+          type: number
+        volume:
+          type: number
+        fiftyTwoWeekHigh:
+          type: number
+        fiftyTwoWeekLow:
+          type: number
+        asOf:
+          type: string
+          format: date-time
+        history:
+          type: array
+          maxItems: 63
+          items:
+            $ref: '#/components/schemas/PricePoint'
+        sourceUrl:
+          type: string
+          format: uri
+    EtfResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EtfQuote'
+        meta:
+          type: object
+          required: [dataMode, fetchedAt, cacheTtlSeconds, partial, failures, source]
+          properties:
+            dataMode:
+              type: string
+              enum: [market-delayed]
+            fetchedAt:
+              type: string
+              format: date-time
+            cacheTtlSeconds:
+              type: integer
+              enum: [60]
+            partial:
+              type: boolean
+            failures:
+              type: array
+              items:
+                type: object
+                required: [symbol, code, message]
+                properties:
+                  symbol:
+                    type: string
+                  code:
+                    type: string
+                  message:
+                    type: string
+            source:
+              $ref: '#/components/schemas/Source'
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [INVALID_YEAR, INVALID_SYMBOLS, NOT_FOUND, METHOD_NOT_ALLOWED, UPSTREAM_UNAVAILABLE, UPSTREAM_TIMEOUT, INTERNAL_ERROR]
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
